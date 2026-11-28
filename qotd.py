@@ -1,4 +1,5 @@
 import os
+import time
 from datetime import datetime
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
@@ -42,13 +43,38 @@ markdown_url = (
 quote_response = requests.get("https://zenquotes.io/api/random", timeout=20)
 quote_response.raise_for_status()
 
-quotes = quote_response.json()
-if not quotes:
-    raise RuntimeError("ZenQuotes returned no quotes.")
+def fetch_quote():
+    # zenquotes rate limits by ip, so retry it, then fall back to dummyjson
+    for wait in (0, 3, 8):
+        time.sleep(wait)
+        response = requests.get("https://zenquotes.io/api/random", timeout=20)
+        if response.status_code == 429:
+            continue
+        quotes = response.json() if response.ok else []
+        if quotes:
+            quote = quotes[0]
+            return quote["q"].strip(), quote.get("a") or "Unknown", "ZenQuotes"
+        break
 
-quote = quotes[0]
-quote_text = quote["q"].strip()
-quote_author = quote.get("a") or "Unknown"
+    fallback = requests.get("https://dummyjson.com/quotes/random", timeout=20).json()
+    return fallback["quote"].strip(), fallback.get("author") or "Unknown", "DummyJSON"
+
+
+quote_text, quote_author, quote_source = fetch_quote()
+
+info_markdown = (
+    f"# Question of the Day\n\n"
+    f"- **Category:** {category}\n"
+    f"- **Question source:** The Trivia API\n"
+    f"- **Quote source:** {quote_source}\n"
+    f"- **Maintainer:** dc: @sudoamro gh: @sudo-amro\n"
+    f"- **Date:** {date_text}\n"
+)
+
+markdown_url = (
+    "https://kitware.github.io/markdown-viewer/?"
+    + urlencode({"md": info_markdown})
+)
 
 payload = {
     "username": "QOTD",
